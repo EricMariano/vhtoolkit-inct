@@ -7,8 +7,8 @@ acessível pelo navegador. A seleção e integração do streaming serão uma et
 ## Obter e preparar o código
 
 ```powershell
-git clone --recurse-submodules git@github.com:EricMariano/vhtoolkit-urp-vhlab.git
-cd vhtoolkit-urp-vhlab
+git clone --recurse-submodules https://github.com/EricMariano/vhtoolkit-inct.git
+cd vhtoolkit-inct
 git submodule update --init --recursive
 ```
 
