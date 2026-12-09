@@ -77,12 +77,40 @@ o Unity acessa a mesma porta 11434.
 Com os serviços no ar, selecione os provedores locais no menu de debug do Unity (Editor ou
 build Windows). WebGL e celular não acessam esses serviços.
 
-Pendências do lado do Unity, a resolver em etapa própria:
+### OpenFace
+
+No Editor e no build desktop, o sensing já começa em **OpenFace (Local)**. No menu de debug,
+aba **Sensing**:
+
+1. A linha de status mostra `OpenFace: ready (cpu)` quando o serviço responde. Se aparecer
+   `offline`, suba o serviço e clique em **Check OpenFace**.
+2. Ligue **Webcam On** e **Sensing On**. Os resultados aparecem logo abaixo: confiança, olhar,
+   número de action units e emoção.
+3. **Mirroring On** faz o personagem espelhar a emoção detectada.
+
+O Unity manda um quadro da webcam a cada 0,33 s para `http://127.0.0.1:5101/analyze`. Para usar
+outro endereço (por exemplo, o OpenFace em outra máquina do laboratório), passe na linha de
+comando do build `-openFaceUrl http://HOST:5101/analyze` ou defina a variável de ambiente
+`VHLAB_OPENFACE_URL`. O código fica em
+[`VHLabOpenFace.cs`](../../VHUnityURP/Assets/VHShared/Scripts/Sensing/VHLabOpenFace.cs).
+
+Para testar a conexão sem abrir a cena, use o menu **VHLab > Services > Check OpenFace** ou,
+com o Editor fechado:
+
+```bash
+"/Volumes/KINGSTON/Unity/Hub/Editor/6000.5.11f1/Unity.app/Contents/MacOS/Unity" -batchmode -quit -nographics -projectPath VHUnityURP -executeMethod VHLab.Editor.OpenFaceCheck.RunFromCommandLine -logFile -
+```
+
+Sem imagem, ele envia um quadro cinza: confere o caminho inteiro, mas não detecta rosto. Para
+testar com uma foto, acrescente `-openFaceImage caminho/da/foto.jpg`; nesse caso o teste falha
+se nenhum rosto for encontrado.
+
+### Pendências
 
 - **Whisper em português:** o provedor envia `language=en` (campo `m_language` do prefab do
   RIDE), o que sobrepõe o `WHISPER_LANGUAGE=pt` do servidor. É preciso mudar para `pt` no Unity.
-- **OpenFace:** o modo de sensing começa em AWS; selecione "OpenFace (Local)" no menu.
-  Os resultados hoje só aparecem no menu de debug.
+- **Uso dos dados do OpenFace:** hoje eles só aparecem no menu de debug e no espelhamento de
+  emoção. Registrar para pesquisa ou enviar ao LLM ainda não está implementado.
 
 ## Licenças
 

@@ -3,6 +3,7 @@ using UnityEngine;
 using Ride.Sensing;
 using Ride.UI;
 using VHAssets;
+using VHLab;
 
 namespace Ride.Examples
 {
@@ -67,10 +68,13 @@ namespace Ride.Examples
                 m_openFaceSystem = FindAnyObjectByType<SensingSystemOpenFace>();
             if (m_openFaceSystem == null)
                 m_openFaceSystem = gameObject.AddComponent<SensingSystemOpenFace>();
-
-            ChangeSensingMode(SensingMode.Aws);
+            VHLabOpenFace.Configure(m_openFaceSystem);
 
             BuildSensingOptions();
+
+            // Desktop players and the Editor default to the local OpenFace service (deploy/services);
+            // WebGL and mobile keep AWS, the only option they offer.
+            ChangeSensingMode(VHLabOpenFace.IsSupported ? SensingMode.OpenFace : SensingMode.Aws);
             m_webCamIndex = m_vhWebCam.currentDevice;
             SetWebcamPreviewVisible(m_webcamToggle);
         }
@@ -84,10 +88,7 @@ namespace Ride.Examples
 
         void BuildSensingOptions()
         {
-            bool supportsLocalSensing = Application.isEditor ||
-                (!RideUtils.IsAndroid() && !RideUtils.IsIOS() && !RideUtils.IsWebGL());
-
-            if (!supportsLocalSensing)
+            if (!VHLabOpenFace.IsSupported)
             {
                 m_sensingOptions = new()
                 {
@@ -126,7 +127,34 @@ namespace Ride.Examples
             if (newUiIndex != currentUiIndex)
                 ChangeSensingMode(GetSensingModeFromUiIndex(newUiIndex));
 
+            if (m_sensingMode == SensingMode.OpenFace)
+                OnGUIOpenFaceStatus();
+
             m_debugMenu.Space();
+        }
+
+
+        /// <summary>
+        /// Shows whether the local OpenFace service answers, and how to start it when it does not.
+        /// </summary>
+        void OnGUIOpenFaceStatus()
+        {
+            m_debugMenu.Label(VHLabOpenFace.StatusLine);
+            if (VHLabOpenFace.State == VHLabOpenFace.ServiceState.Offline)
+            {
+                m_debugMenu.Label(VHLabOpenFace.AnalyzeUri);
+                m_debugMenu.Label($"Run: {VHLabOpenFace.StartCommand}");
+            }
+
+            if (VHLabOpenFace.State != VHLabOpenFace.ServiceState.Checking && m_debugMenu.Button("Check OpenFace"))
+                CheckOpenFaceHealth();
+        }
+
+
+        void CheckOpenFaceHealth()
+        {
+            if (VHLabOpenFace.State != VHLabOpenFace.ServiceState.Checking)
+                StartCoroutine(VHLabOpenFace.CheckHealth());
         }
 
 
@@ -319,6 +347,9 @@ namespace Ride.Examples
             else if (mode == SensingMode.OpenFace) m_currentSensing = m_openFaceSystem;
 
             m_sensingProcessor.SetSensingSystems(m_currentSensing);
+
+            if (mode == SensingMode.OpenFace && VHLabOpenFace.State != VHLabOpenFace.ServiceState.Ready)
+                CheckOpenFaceHealth();
         }
 
         private SensingMode GetSensingModeFromUiIndex(int uiIndex)
@@ -369,6 +400,9 @@ namespace Ride.Examples
 
             m_sensingProcessor.SetSensingSystems(m_currentSensing);
             m_sensingProcessor.StartProcessing();
+
+            if (m_sensingMode == SensingMode.OpenFace && VHLabOpenFace.State != VHLabOpenFace.ServiceState.Ready)
+                CheckOpenFaceHealth();
         }
 
 
