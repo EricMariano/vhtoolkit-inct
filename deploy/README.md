@@ -14,7 +14,8 @@ git submodule update --init --recursive
 
 Use a branch ou revisão contendo esta preparação após ela ser publicada. Git e acesso
 de leitura ao GitHub são necessários também para os pacotes RIDE. O submódulo
-`RideServices` contém serviços opcionais; não é o `rag-inct`.
+`RideServices` contém serviços opcionais; não é o `rag-inct`. Para rodar esses serviços
+(OpenFace, Whisper, Piper, Kokoro, XTTS, Ollama), veja [Serviços locais RIDE](services/README.md).
 
 Instale pelo Unity Hub a versão exata de `VHUnityURP/ProjectSettings/ProjectVersion.txt`
 (atualmente `6000.5.11f1`) com **Windows Build Support**. Ative a licença do Editor,

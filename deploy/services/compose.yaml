@@ -1,0 +1,216 @@
+# Serviços locais RIDE para o VHLab (INCT).
+#
+# O código dos serviços vem do submódulo ../../RideServices (USC-ICT/ride-services), sem
+# alterações. Este arquivo só acrescenta o que é do laboratório:
+#   - portas publicadas apenas em 127.0.0.1;
+#   - as portas que o Unity espera (os endereços estão fixos no código do RIDE);
+#   - imagens só CPU, que funcionam em Mac Apple Silicon (arm64) e em x86_64;
+#   - vozes e idioma em pt-BR.
+#
+# Cada serviço tem um perfil com o próprio nome. Use scripts/macos/ride-services.sh, ou:
+#   docker compose -f deploy/services/compose.yaml --profile openface up -d --build
+#
+# Ficam de fora: vllm (exige GPU NVIDIA) e rag-proxy (o projeto aponta para fontes do RIDE
+# que não existem no repositório ride-services).
+
+name: vhlab-ride-services
+
+x-service: &service
+  restart: ${RIDE_RESTART:-no}
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  # ---------------------------------------------------------------- Sensing
+  openface:
+    <<: *service
+    profiles: [openface]
+    image: vhlab/openface3:cpu
+    container_name: vhlab-openface
+    build:
+      context: ../../RideServices/Services/openface
+      # A imagem original parte de pytorch/pytorch (CUDA, só x86_64). Aqui o PyTorch CPU é
+      # instalado sobre python:3.11-slim, na mesma versão (2.5.1) da imagem original.
+      dockerfile_inline: |
+        FROM python:3.11-slim
+        ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DEFAULT_TIMEOUT=120
+        WORKDIR /srv/openface
+        RUN apt-get update \
+            && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
+            && rm -rf /var/lib/apt/lists/*
+        RUN pip install --index-url https://download.pytorch.org/whl/cpu \
+            torch==2.5.1 torchvision==0.20.1
+        COPY requirements.txt /srv/openface/requirements.txt
+        RUN pip install -r /srv/openface/requirements.txt
+        COPY app /srv/openface/app
+        COPY entrypoint.sh /usr/local/bin/openface3-entrypoint
+        RUN sed -i 's/\r$//' /usr/local/bin/openface3-entrypoint \
+            && chmod +x /usr/local/bin/openface3-entrypoint
+        EXPOSE 5101
+        ENTRYPOINT ["/usr/local/bin/openface3-entrypoint"]
+        CMD ["uvicorn", "app.server:app", "--host", "0.0.0.0", "--port", "5101", "--workers", "1"]
+    ports:
+      - "127.0.0.1:${OPENFACE_PORT:-5101}:5101"
+    environment:
+      OPENFACE_DEVICE: cpu
+      OPENFACE_MAX_FACES: ${OPENFACE_MAX_FACES:-1}
+      OPENFACE_WEIGHTS_DIR: /models/weights
+      OPENFACE_MODEL_REPOSITORY: nutPace/openface_weights
+      OPENFACE_MODEL_REVISION: 3844412b54706ed0a930b99589508ed3c101f39e
+    volumes:
+      - openface_models:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5101/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+
+  # ---------------------------------------------------------------- ASR
+  faster-whisper:
+    <<: *service
+    profiles: [faster-whisper]
+    image: vhlab/faster-whisper:cpu
+    container_name: vhlab-faster-whisper
+    build:
+      context: ../../RideServices/Services/faster-whisper
+      # A imagem original parte de nvidia/cuda. CTranslate2 roda em CPU com int8.
+      dockerfile_inline: |
+        FROM python:3.11-slim
+        ENV PIP_NO_CACHE_DIR=1 PIP_DEFAULT_TIMEOUT=120
+        WORKDIR /app
+        COPY requirements.txt .
+        RUN pip install -r requirements.txt
+        COPY app ./app
+        EXPOSE 9005
+        CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9005"]
+    ports:
+      - "127.0.0.1:9005:9005"
+    environment:
+      HF_HOME: /root/.cache/huggingface
+      MODEL_SIZE: ${WHISPER_MODEL_SIZE:-small}
+      DEVICE: cpu
+      COMPUTE_TYPE: int8
+      DEFAULT_LANGUAGE: ${WHISPER_LANGUAGE:-pt}
+      DEFAULT_VAD_FILTER: "true"
+      API_TOKEN: ${API_TOKEN:-}
+    volumes:
+      - whisper_cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9005/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+
+  # ---------------------------------------------------------------- TTS
+  piper:
+    <<: *service
+    profiles: [piper]
+    image: vhlab/piper-tts
+    container_name: vhlab-piper
+    build:
+      context: ../../RideServices/Services/piper
+    # O relay local do Unity ocupa a porta 9002; o DemoControllerBase aponta o Piper para 9003.
+    ports:
+      - "127.0.0.1:9003:9002"
+    environment:
+      DEFAULT_VOICE: ${PIPER_DEFAULT_VOICE:-pt_BR-faber-medium}
+      SUPPORTED_VOICES: ${PIPER_VOICES:-pt_BR-faber-medium}
+      API_TOKEN: ${API_TOKEN:-}
+    volumes:
+      - piper_voices:/root/.local/share/piper
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9002/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  kokoro:
+    <<: *service
+    profiles: [kokoro]
+    image: vhlab/kokoro-tts
+    container_name: vhlab-kokoro
+    build:
+      context: ../../RideServices/Services/kokoro
+    ports:
+      - "127.0.0.1:8880:8880"
+    environment:
+      # Vozes iniciadas por "p" usam o pipeline de português do Brasil.
+      DEFAULT_VOICE: ${KOKORO_DEFAULT_VOICE:-pf_dora}
+      SUPPORTED_VOICES: ${KOKORO_VOICES:-pf_dora,pm_alex,pm_santa,af_heart,am_adam}
+      API_TOKEN: ${API_TOKEN:-}
+    volumes:
+      - kokoro_cache:/root/.cache
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8880/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  xtts:
+    <<: *service
+    profiles: [xtts]
+    image: vhlab/xtts-tts
+    container_name: vhlab-xtts
+    build:
+      context: ../../RideServices/Services/xtts
+    ports:
+      - "127.0.0.1:9004:9004"
+    environment:
+      DEFAULT_VOICE: ${XTTS_DEFAULT_VOICE:-Ana Florence}
+      DEFAULT_LANGUAGE: ${XTTS_LANGUAGE:-pt}
+      # O modelo XTTS v2 usa a Coqui Public Model License (uso não comercial).
+      COQUI_TOS_AGREED: ${COQUI_TOS_AGREED:-1}
+      API_TOKEN: ${API_TOKEN:-}
+    volumes:
+      - xtts_cache:/root/.local/share/tts
+      - xtts_hf_cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9004/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+
+  # ---------------------------------------------------------------- LLM
+  # No Docker do Mac o Ollama roda só em CPU. Para usar a GPU (Metal), prefira o Ollama
+  # nativo (brew install ollama) na mesma porta 11434 e não suba este perfil.
+  ollama:
+    <<: *service
+    profiles: [ollama]
+    image: vhlab/ollama
+    container_name: vhlab-ollama
+    build:
+      context: ../../RideServices/Services/ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    environment:
+      # Os nomes precisam bater com os fixados em NlpSystemOllama (ModelA/ModelB).
+      OLLAMA_MODEL_A: ${OLLAMA_MODEL_A:-phi4-mini}
+      OLLAMA_MODEL_B: ${OLLAMA_MODEL_B:-qwen3:1.7b}
+      OLLAMA_MODEL_EMBED: ${OLLAMA_MODEL_EMBED:-}
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:--1}
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-1}
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 300s
+
+volumes:
+  openface_models:
+  whisper_cache:
+  piper_voices:
+  kokoro_cache:
+  xtts_cache:
+  xtts_hf_cache:
+  ollama_models:

@@ -6,6 +6,9 @@ Para preparar este fork no computador Windows do laboratório, consulte
 Para publicar o WebGL com os personagens na própria hospedagem, consulte
 [WebGL com personagens na mesma hospedagem](deploy/WEBGL.md).
 
+Para rodar os serviços locais de IA (OpenFace, ASR, TTS, LLM) em Docker, consulte
+[Serviços locais RIDE](deploy/services/README.md).
+
 **Any Character, Any Technology, Anywhere.**
 
 Create conversational 3D characters for web, mobile, AR/VR, and desktop.
